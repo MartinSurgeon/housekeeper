@@ -1,0 +1,16 @@
+# The original paper checklist stays local (its tasks are in database/schema.sql).
+*.pdf
+
+# Database dumps and backups
+*.sql.bak
+backup*.sql
+dump*.sql
+
+# Logs, editors and OS files
+*.log
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
+node_modules/
