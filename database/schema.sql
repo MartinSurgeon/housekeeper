@@ -94,6 +94,48 @@ CREATE TABLE IF NOT EXISTS marks (
   CONSTRAINT fk_marks_user      FOREIGN KEY (user_id)      REFERENCES users(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- The problems list. A reported problem stays open, with the admin's reply,
+-- until an admin marks it fixed; approving the cleaning doesn't close it.
+-- task_id is NULL for "something else wrong in the room", which needs a note.
+-- status: new (no reply yet), fixing (replied), fixed.
+CREATE TABLE IF NOT EXISTS problems (
+  id           INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  unit_id      VARCHAR(20)  NOT NULL,
+  room_id      INT UNSIGNED NOT NULL,
+  task_id      INT UNSIGNED NULL,
+  checklist_id INT UNSIGNED NOT NULL,
+  fault_type   VARCHAR(30)  NOT NULL,
+  note         VARCHAR(300) NULL,
+  status       ENUM('new','fixing','fixed') NOT NULL DEFAULT 'new',
+  reported_by  INT UNSIGNED NOT NULL,
+  reported_at  DATETIME NOT NULL,
+  reply        VARCHAR(300) NULL,
+  replied_by   INT UNSIGNED NULL,
+  replied_at   DATETIME NULL,
+  fixed_by     INT UNSIGNED NULL,
+  fixed_at     DATETIME NULL,
+  updated_at   DATETIME NOT NULL,
+  KEY ix_problems_status (status, unit_id),
+  KEY ix_problems_task (task_id, status),
+  CONSTRAINT fk_problems_unit      FOREIGN KEY (unit_id)      REFERENCES units(id),
+  CONSTRAINT fk_problems_room      FOREIGN KEY (room_id)      REFERENCES rooms(id),
+  CONSTRAINT fk_problems_task      FOREIGN KEY (task_id)      REFERENCES tasks(id),
+  CONSTRAINT fk_problems_checklist FOREIGN KEY (checklist_id) REFERENCES checklists(id) ON DELETE CASCADE,
+  CONSTRAINT fk_problems_reporter  FOREIGN KEY (reported_by)  REFERENCES users(id),
+  CONSTRAINT fk_problems_replier   FOREIGN KEY (replied_by)   REFERENCES users(id),
+  CONSTRAINT fk_problems_fixer     FOREIGN KEY (fixed_by)     REFERENCES users(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- The tasks an admin sent back to be done again, for the last send-back of a
+-- checklist. Kept after it is sent again, so the admin sees what was redone.
+CREATE TABLE IF NOT EXISTS returned_tasks (
+  checklist_id INT UNSIGNED NOT NULL,
+  task_id      INT UNSIGNED NOT NULL,
+  PRIMARY KEY (checklist_id, task_id),
+  CONSTRAINT fk_returned_checklist FOREIGN KEY (checklist_id) REFERENCES checklists(id) ON DELETE CASCADE,
+  CONSTRAINT fk_returned_task      FOREIGN KEY (task_id)      REFERENCES tasks(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 -- Who did what and when, for accountability.
 CREATE TABLE IF NOT EXISTS activity_log (
   id           INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,

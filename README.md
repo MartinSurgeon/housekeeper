@@ -21,6 +21,9 @@ Plain PHP 8 and MySQL, with no framework and no build step.
   It only adds a table.
 - `database/upgrade-rota.sql`: for installs made before the usual rota. It adds tables,
   and turns the most recent day you assigned into the usual rota, so it simply continues.
+- `database/upgrade-problems.sql`: for installs made before the problems list and Redo.
+  It adds tables, and puts problems already reported on the list, waiting for a reply.
+  Run it before you copy in the new files.
 
 Staff phones on the same Wi-Fi can use the app at `http://<this-PC's-IP>/housekeeper/`.
 In the phone's browser menu, **Add to Home screen** opens it like an app.
@@ -56,10 +59,20 @@ phone remembers you, and how often screens refresh. The time zone is Ghana time
     **Use the usual rota** undoes the change.
   - The Assign page lists who does what in plain words, warns about apartments or rooms
     with no one, and shows the next 7 days with changed days marked.
-- **Today**: the board of all 4 apartments, who is on each, and problems reported today.
-  The big button at the bottom says what needs you next: assign, or check an apartment.
-- **Check**: open an apartment that is waiting, look through the rooms, then
-  **Approve** it or **Send back** with a note saying what to fix.
+- **Today**: the board of all 4 apartments and who is on each, apartments from the last
+  7 days that are still to check, and open problems. The big button at the bottom says
+  what needs you next: check an apartment, reply to problems, or assign.
+- **Check**: open an apartment that is waiting, look through the rooms, then **Approve** it,
+  or tap **Redo** on each task that isn't right and **Send back**.
+  - The housekeeper sees those tasks unticked and marked Redo, and can't send again until
+    they are ticked. A note is optional with Redo tasks, and needed without.
+  - When it comes back, the redone tasks are marked for you.
+  - A day that has passed can only be approved, not sent back.
+- **Problems**: everything housekeepers report, until an admin marks it fixed. Approving
+  the cleaning doesn't close a problem.
+  - **Reply** to say what's happening. It then shows as Being fixed, and the housekeeper
+    sees your reply on Today and on the task.
+  - **Mark fixed** (with an optional note), or **Reopen** a fixed one.
 - **Week**, **Print sheets** and **Staff**.
 
 **Housekeepers** clean.
@@ -70,15 +83,20 @@ phone remembers you, and how often screens refresh. The time zone is Ghana time
   the name of the person who cleans them.
 - When every task in the apartment is ticked, anyone on it can **Send for checking**.
   Until an admin checks it, the person who sent it can **Take it back**.
+- If it is sent back, the tasks to redo are unticked and marked Redo. Tick them again,
+  then send it again.
+- **Problem** on a "check it works" line, or **Something else wrong in the room?** for
+  anything else (with a note). A problem already on the list shows on its task with the
+  admin's reply, so no one reports it twice. Today lists the problems they reported.
 - Ticks are for today only.
 
 | Paper form | App |
 | --- | --- |
 | One sheet per apartment | One tile per apartment on Today, coloured by status |
 | A tick in the day's column | Tap a task. It saves at once |
-| "Check if … works" lines | A **Problem** button records what's wrong (Not working, Leaking…) with a note |
+| "Check if … works" lines | A **Problem** button records what's wrong (Not working, Leaking…) with a note. It stays on the problems list until fixed |
 | Executed by / Time of completion | **Send for checking**. Name and time are filled in |
-| Checked by / Time of checking | Admin **Approve** (a "Checked" stamp with initials and date), or **Send back** with a note |
+| Checked by / Time of checking | Admin **Approve** (a "Checked" stamp with initials and date), or **Send back** with the tasks to redo |
 | Mon–Sun columns | **Week** grid, plus **Print sheets** in the paper layout |
 
 Status words and colours, used everywhere:
@@ -95,7 +113,8 @@ letters can't be confused.
 Choices against cognitive overload:
 
 - **One clear next step.** One big button at the bottom of Today: Start, Continue or
-  Fix an apartment for housekeepers. For admins it is Assign, or Check an apartment.
+  Fix an apartment for housekeepers. For admins it is Check an apartment, Reply to
+  problems, or Assign.
 - **Only your work.** Housekeepers see only their apartments and their rooms.
 - **One room at a time.** Room tabs stay at the top while you scroll. Long rooms are
   split into small groups. The bottom bar says how many are left and offers the next of
@@ -104,9 +123,12 @@ Choices against cognitive overload:
   done, and what to do next, in the status colour.
 - **No reloading to stay up to date.** Today, Week and locked apartments refresh
   themselves when anything changes, including new assignments.
-- **Error prevention.** You can't send until every task is ticked. The list locks once
-  sent. Send and Send back ask for confirmation. **Take it back** and **Undo approval**
-  allow recovery.
+- **Error prevention.** You can't send until every task is ticked, including the ones
+  sent back. The list locks once sent. Send and Send back ask for confirmation, and
+  Send back lists the tasks to redo first. **Take it back**, **Undo approval** and
+  **Reopen** allow recovery.
+- **Nothing gets lost.** Problems stay listed until fixed, and an apartment that wasn't
+  checked on its day stays on Today for 7 days.
 - **Accessible by default.**
   - Text is 17px or larger, and tap targets are 44px or larger.
   - Contrast meets WCAG AA in light and dark mode.
@@ -120,6 +142,7 @@ index.php      Today: the status board
 unit.php       One apartment: status band, sign-off, room tabs, tasks, send / approve / send back
 assign.php     Assign: the usual rota in words, the next 7 days, and one-day changes
 rota.php       The usual rota: who cleans what on each weekday, from a start date
+problems.php   The problems list: reply, mark fixed, reopen (admins)
 week.php       Week grid (admins)          print.php   Printable weekly sheets (admins)
 staff.php      Admins add people with phone number, role and PIN
 me.php         Change PIN, sign out

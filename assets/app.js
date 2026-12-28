@@ -3,7 +3,8 @@
  * - Ticks save at once through api.php; the page updates in place.
  * - Room tabs switch without reloading. Housekeepers tick only their own rooms.
  * - Today, Week and locked apartments refresh themselves when something changes.
- * - Problem sheet, dialogs, toasts, copy, print, PIN picker, Assign form.
+ * - Problem sheet (on a line, or something else in a room), dialogs, toasts, copy, print, PIN picker, Assign form.
+ * - Admins checking an apartment tap Redo on tasks that aren't right, then send it back.
  */
 (() => {
   'use strict';
@@ -182,6 +183,60 @@
     form.querySelectorAll('[data-set-date]').forEach((b) => b.addEventListener('click', () => {
       form.querySelector('#starts').value = b.dataset.setDate;
     }));
+    sync();
+  }
+
+  // ---------- Admin checking an apartment: Redo marks, the bottom bar and the send-back sheet ----------
+  function initRedo(root, bar, boxes) {
+    const info = bar.querySelector('[data-redo-info]');
+    const back = bar.querySelector('[data-sendback]');
+    const approve = bar.querySelector('[data-approve]');
+    const dlg = document.getElementById('dlg-sendback');
+    const picked = () => boxes.filter((b) => b.checked);
+    const tasksText = (n) => `${n} ${n === 1 ? 'task' : 'tasks'}`;
+
+    function sync() {
+      const n = picked().length;
+      info.hidden = n === 0;
+      info.replaceChildren();
+      if (n) {
+        const strong = document.createElement('strong');
+        strong.textContent = String(n);
+        info.append(strong, ' to redo');
+      }
+      // With tasks picked, sending back is the next step; approving would contradict the picks.
+      back.classList.toggle('btn-danger', n > 0);
+      back.classList.toggle('btn-secondary', n === 0);
+      approve.hidden = n > 0;
+      root.querySelectorAll('.room-tab').forEach((t) => {
+        const panel = root.querySelector(`[data-room-panel="${t.dataset.room}"]`);
+        t.classList.toggle('has-redo', Boolean(panel?.querySelector('.task-redo input:checked')));
+      });
+    }
+
+    root.addEventListener('change', (e) => {
+      if (!e.target.closest('.task-redo')) return;
+      buzz(8);
+      sync();
+    });
+
+    dlg?.addEventListener('beforeopen', () => {
+      const list = picked();
+      const note = dlg.querySelector('textarea[name="note"]');
+      dlg.querySelector('[data-redo-some]').hidden = list.length === 0;
+      dlg.querySelector('[data-redo-none]').hidden = list.length > 0;
+      dlg.querySelector('[data-redo-count]').textContent = tasksText(list.length);
+      dlg.querySelector('[data-redo-list]').replaceChildren(...list.map((b) => {
+        const li = document.createElement('li');
+        const room = document.createElement('strong');
+        room.textContent = `${b.closest('.room-panel')?.dataset.roomName || ''}: `;
+        li.append(room, b.closest('.task').querySelector('.task-label').textContent);
+        return li;
+      }));
+      note.required = list.length === 0;
+      dlg.querySelector('[data-note-label]').textContent = list.length ? 'Note (optional)' : 'What needs fixing?';
+    });
+
     sync();
   }
 
@@ -367,11 +422,17 @@
     sendDlg?.addEventListener('beforeopen', () => {
       const { faults } = refresh(false);
       sendDlg.querySelector('[data-send-faults]').textContent = faults
-        ? ` ${faults} ${faults === 1 ? 'problem was' : 'problems were'} reported. Your admin will see ${faults === 1 ? 'it' : 'them'}.`
+        ? ` ${faults} ${faults === 1 ? 'problem is' : 'problems are'} on the problems list for your admin.`
         : '';
     });
 
     refresh(false);
+
+    // Admin checking: tap Redo on the tasks that aren't right, then send it back.
+    const review = root.querySelector('[data-review]');
+    const redoBoxes = [...root.querySelectorAll('.task-redo input')];
+    if (review && redoBoxes.length) initRedo(root, review, redoBoxes);
+
     if (!editable) return;
 
     // ----- Ticking -----
@@ -393,7 +454,8 @@
       li.querySelector('.task-check').checked = Boolean(state);
       li.dataset.faultType = type || '';
       li.dataset.faultNote = note || '';
-      li.querySelector('.task-fault').textContent = state === 'fault' ? `Problem: ${type}${note ? '. ' + note : ''}` : '';
+      // A problem still open from an earlier day stays in view.
+      li.querySelector('.task-fault').textContent = state === 'fault' ? `Problem: ${type}${note ? '. ' + note : ''}` : (li.dataset.known || '');
     }
 
     async function send(payload) {
@@ -427,7 +489,8 @@
             setState(li, t.state, t.fault_type, t.note);
             refresh(false);
           }
-          if (okMessage) toast(okMessage);
+          const message = data.message || okMessage;
+          if (message) toast(message);
         })
         .catch((err) => {
           li.dataset.pending = String(Math.max(0, Number(li.dataset.pending) - 1));
@@ -454,10 +517,27 @@
       save(li, { action: 'mark', done }, before);
     });
 
+    // Something else wrong in a room, and taking back such a report, go to the server and reload.
+    function postAndReload(payload, btn) {
+      if (btn) btn.disabled = true;
+      return send(payload)
+        .then(() => window.location.reload())
+        .catch((err) => {
+          if (btn) btn.disabled = false;
+          toast(err instanceof TypeError ? 'No connection, so that was not saved. Try again when you have signal.' : err.message, 'error');
+          if (err.signin) setTimeout(() => { window.location.href = 'login.php'; }, 1500);
+          if (err.status === 409) setTimeout(() => window.location.reload(), 2000);
+        });
+    }
+
     // A row with a problem opens the problem sheet instead of unticking.
     root.addEventListener('click', (e) => {
       const flag = e.target.closest('[data-flag]');
       if (flag) { openFault(flag.closest('.task')); return; }
+      const more = e.target.closest('[data-report-room]');
+      if (more) { openRoomProblem(more); return; }
+      const remove = e.target.closest('[data-problem-remove]');
+      if (remove) { postAndReload({ action: 'problem_remove', id: Number(remove.dataset.problemRemove) }, remove); return; }
       const hit = e.target.closest('.task-hit');
       if (!hit) return;
       const li = hit.closest('.task');
@@ -471,10 +551,36 @@
     const form = faultDlg.querySelector('form');
     const saveBtn = faultDlg.querySelector('[data-fault-save]');
     const removeBtn = faultDlg.querySelector('[data-fault-remove]');
+    const noteLabel = faultDlg.querySelector('[data-fault-note-label]');
+    const hint = faultDlg.querySelector('[data-fault-hint]');
+    let roomMode = null; // the room's code when reporting something that isn't a line of the list
+
+    function setMode(room) {
+      roomMode = room;
+      const note = form.elements.note;
+      note.required = Boolean(room);
+      noteLabel.textContent = room ? 'What is it, and where?' : 'Details (optional)';
+      note.placeholder = room ? 'For example: the TV remote is missing' : 'For example: no hot water';
+      hint.textContent = room
+        ? 'Your admin sees it straight away. It stays on the problems list until it is fixed.'
+        : 'The task counts as done. Your admin sees the problem straight away.';
+    }
+
+    function openRoomProblem(btn) {
+      current = null;
+      form.reset();
+      setMode(btn.dataset.reportRoom);
+      faultDlg.querySelector('[data-fault-task]').textContent = `Something else in the ${btn.dataset.roomLabel}`;
+      removeBtn.hidden = true;
+      saveBtn.textContent = 'Report problem';
+      saveBtn.disabled = true;
+      faultDlg.showModal();
+    }
 
     function openFault(li) {
       current = li;
       form.reset();
+      setMode(null);
       const existing = li.classList.contains('is-fault');
       faultDlg.querySelector('[data-fault-task]').textContent = li.querySelector('.task-label').textContent;
       form.querySelectorAll('input[name="fault_type"]').forEach((r) => { r.checked = r.value === li.dataset.faultType; });
@@ -492,7 +598,14 @@
     form.addEventListener('submit', (e) => {
       e.preventDefault();
       const type = form.querySelector('input[name="fault_type"]:checked')?.value;
-      if (!type || !current) return;
+      if (!type) return;
+      if (roomMode) {
+        const text = form.elements.note.value.trim();
+        if (!text) { form.elements.note.focus(); return; }
+        postAndReload({ action: 'problem', room: roomMode, fault_type: type, note: text }, saveBtn);
+        return;
+      }
+      if (!current) return;
       const li = current;
       const note = form.elements.note.value.trim();
       const before = snapshot(li);
@@ -523,7 +636,8 @@
     let busy = false;
 
     async function check() {
-      if (busy || document.hidden || document.querySelector('dialog[open]')) return;
+      // Never refresh under someone's hands: an open sheet, or Redo marks not sent yet.
+      if (busy || document.hidden || document.querySelector('dialog[open], .task-redo input:checked')) return;
       busy = true;
       try {
         const r = await fetch(`api.php?action=pulse&d=${encodeURIComponent(date)}`, { credentials: 'same-origin', cache: 'no-store' });
